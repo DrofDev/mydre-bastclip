@@ -1,8 +1,22 @@
-import { cpSync, mkdirSync, rmSync, copyFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-const TARGETS = ['chrome', 'firefox'];
+const ALL_TARGETS = ['chrome', 'firefox', 'safari'];
+const TARGETS = process.argv.slice(2).length ? process.argv.slice(2) : ALL_TARGETS;
+
+function bundleClassicBackground() {
+  const stripEsm = (code) =>
+    code
+      .replace(/^import\s+.*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+      .replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|var)\b)/gm, '');
+
+  const keymap = stripEsm(readFileSync(join('src', 'keymap.js'), 'utf8'));
+  const common = stripEsm(readFileSync(join('src', 'common.js'), 'utf8'));
+  const background = stripEsm(readFileSync(join('safari', 'src', 'background.js'), 'utf8'));
+
+  return `// Classic bundled background script for Safari MV3 compatibility.\n(() => {\n${keymap}\n${common}\n${background}\n})();\n`;
+}
 
 for (const target of TARGETS) {
   const outDir = join('dist', target);
@@ -15,6 +29,12 @@ for (const target of TARGETS) {
   // Copy shared source files and icon assets
   cpSync('src', outDir, { recursive: true });
   cpSync('assets', outDir, { recursive: true });
+
+  // Apply Safari-only overrides without modifying shared Chrome/Firefox sources.
+  if (target === 'safari') {
+    cpSync(join('safari', 'src'), outDir, { recursive: true });
+    writeFileSync(join(outDir, 'background.js'), bundleClassicBackground(), 'utf8');
+  }
 
   // Copy browser-specific manifest
   copyFileSync(join('manifests', `${target}.json`), join(outDir, 'manifest.json'));
